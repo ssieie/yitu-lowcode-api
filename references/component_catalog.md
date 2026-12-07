@@ -10,7 +10,14 @@
 | Number | 2.3.1 | 数字计数 | 数据指标/翻盘 D001017004 | 数字展示（优先于 FlipperNumber） |
 | TextCommon | 2.3.0 | 单行文本 | 文本/通用文本 D001018001 | 基础文字展示 |
 
-**字体约定**：常用字体 `阿里巴巴普惠体-Bold`（生成文本/数字类组件时把 fontFamily 设为该值）。
+**字体约定与实测字段（2026-12-07 从组件包提取验证）**：常用字体 `阿里巴巴普惠体-Bold`。注意不同组件字段名不同：
+
+- `DefaultImage`：图片地址写在 `option.dataset = {"dimensions":["url"],"source":[{"url":"..."}]}`，适配方式 `fit`（`fill`/`contain`/`cover`），透明度 `opacity`（默认 0.7）。
+- `Number`：数值写在 `option.dataset = {"dimensions":["label"],"source":[{"label":10000}]}`；字体字段是 **`numberFamily`**（不是 `fontFamily`）、**`numberSize`**、**`numberWeight`**、`fontColor`、`textAlign`、`precision`、`showSeparator`、`prefixText`、`suffixText`。
+- `TextCommon`：文本写在 `option.dataset = {"dimensions":["label"],"source":[{"label":"我是单行文本"}]}`；字体字段是 `fontFamily`、`fontSize`、`fontWeight`、`fontColor`、`textAlign`、`letterSpace`。
+- `TimeCommon`：字体在 `yearMonthDayOption.fontFamily` / `weekOption.fontFamily` / `dateOption.fontFamily`。
+
+> 可用 `python scripts/yitu_api.py fetch-schema --key <manageKey> --summary` 实时提取任意组件的真实默认字段，无需手查。
 
 ## 图表类（D001014）
 
@@ -20,10 +27,10 @@
 | LineCommon | 2.3.2 | 折线图 | D001014003 |
 | PieCommon | 2.2.1 | 饼状图 | D001014010 |
 
-数据格式：`option.dataset = {dimensions: [...], source: [[...],...]}`。
+数据格式：`option.dataset = {dimensions: [...], source: [{...}, ...]}`（对象数组，由组件运行时重建 series）。
 
-- BarCommon/LineCommon：dimensions 首列为类目轴，后续列为系列名；series.type 分别为 bar/line。
-- PieCommon：dimensions 如 `["name","value"]`，series[0].type="pie"，标签可配 `{show:true,formatter:"{b} {d}%"}`。
+- BarCommon/LineCommon：dimensions 首列为类目轴（如 `"product"`），后续列为系列名；多系列时 `option.series` 需对应克隆 `seriesItem` 并设 `name`（`apply` 命令已自动处理）。
+- PieCommon：推荐保持 `dimensions: ["product", "value"]`，以兼容默认富文本标签里的 `{@value}` 占位符。
 
 ## 元素类（D001016）
 

@@ -30,29 +30,35 @@ PYTHONIOENCODING=utf-8 python scripts/yitu_api.py --token-file /tmp/yitu_token.t
 # 输出示例
 # {"projectId":"1935881011498414082","projectName":"测试","pageId":"2117428614684839938","pageName":"页面2", ...}
 
-# 3) 后续所有操作直接用返回的两个 id
-python scripts/yitu_api.py --token-file /tmp/yitu_token.txt get-page --page-id <pageId>
+# 3) 查看当前页面图层树（精简视图，含分组与坐标）
+PYTHONIOENCODING=utf-8 python scripts/yitu_api.py --token-file /tmp/yitu_token.txt inspect-layers --page-id <pageId>
+
+# 4) 推荐：声明式批量生成页面（先 --dry-run 校验，再 --auto-backup 下发）
+PYTHONIOENCODING=utf-8 python scripts/yitu_api.py apply --page-id <pageId> --spec layout.json --dry-run
+PYTHONIOENCODING=utf-8 python scripts/yitu_api.py --token-file /tmp/yitu_token.txt apply --page-id <pageId> --spec layout.json --auto-backup
 ```
 
 ## 工作流
 
 1. **取令牌（用户提供）**：只使用用户给的令牌（消息里的 `Bearer eyJ...`，或用户指定的 token 文件）。**不要**自行去浏览器 localStorage / leveldb / 控制台抓取令牌。未提供或已过期（401）时向用户索要，不要尝试绕过。
 2. **自动解析目标（不询问用户）**：`python scripts/yitu_api.py resolve` 自动定位 projectId / pageId。用户提到项目或页面名时带上 `--project <名称> --page <名称>`。解析规则：项目 = 令牌用户最近编辑的项目（或按名称精确匹配）；页面 = 该项目 `pageList` 中 `masterType=PGOD` 且 `updateTime` 最新的普通页。详见 references/api_reference.md 第 0 节。**不要向用户索要 projectId / pageId。**
-3. **查组件目录**：`GET manage/menuManageTreeWeb?manageLabel=0` → 定位五类组件的子分类 manageId。
-4. **查组件版本**：`POST manageVersion/list` → 取得每个组件的 `manageKey`、`manageVersion.versionNumber`、`manageVersion.id`、`sourceId`。
-5. **取默认配置**：`GET /component/{key}/{version}/{key}@{version}.js` 下载组件脚本，从中提取默认 `chartConfig / option / attr`（脚本内含 `JSON.parse` 的默认配置常量）。
-6. **生成布局**：按画布 1920×1080 规划坐标（x/y/w/h），逐组件 `POST /tComponentIns` 创建实例；每个实例携带完整 `layers`（全量数组 JSON 字符串，追加新图层）。
-7. **修正数据**：图表数据必须写进 `option.dataset`（dimensions/source），运行时会由 dataset 重建 series；只改 xAxis.data/series.data 不生效。用 `PUT /tComponentIns/batchUpdate` 修正。
-8. **分组整理**：同一语义块组合成分组便于维护（用户经验约定）。分组**没有独立接口**，只是把 layers 重构成树：建一个 `isGroup:true, key:"group"` 的分组节点，把成员图层移入其 `children`，插入到成员原最小下标处，然后 `PUT /projectManage/pageManage/page` 整体提交。结构详见 references/api_reference.md 第 11 节。
-9. **弹窗与交互（可选）**：弹窗使用"状态面板组件 + 动态页"模型：先 `POST projectManage/pageManage/dynamicPage` 创建弹窗页，再在状态面板 `option.statusList` 中登记；点击交互用 `POST pageEvent/add`（`Show` 显示面板、`StatusChange` 切换弹窗）。结构与顺序见 references/api_reference.md 第 12-14 节。
-10. **同步图层**：`PUT /projectManage/pageManage/page {id, layers}`。
-11. **交付（不截图）**：操作完成后**不要**打开浏览器截图验证。用文字汇报改动摘要——目标项目/页面、新增或修改的组件（名称、类型、坐标尺寸）、事件与分组、接口返回码——然后请用户自己在编辑器里确认。
+3. **巡检与备份**：先用 `inspect-layers --page-id <pageId>` 了解现有图层与坐标；做删除、覆盖或大批量写入前，用 `backup --page-id <pageId>` 保存快照（出问题可用 `restore --page-id <pageId> --file <快照>` 一键回滚，支持 `--dry-run` 预览差异）。
+4. **提取组件默认配置（自动）**：用 `fetch-schema --key <manageKey> --summary`（或 `--common` 批量预热 8 个核心组件）自动下载组件静态脚本并在 Node 沙箱中提取真实默认 `attr / chartConfig / option / styles / newAttr / seriesItem` 并本地缓存，无需手拼或人工翻 JS。如需确认未知组件最新 key/版本，再走 `menu` + `list`。
+5. **声明式生成布局（推荐）**：按 1920×1080 画布编写简短 `layout.json`（格式见 `references/spec_reference.md`，支持 `metric_card` / `panel` / `chart` / `component`），先跑 `apply --dry-run` 校验坐标越界、背景置底顺序和分组结构，确认无误后带 `--auto-backup` 执行。`apply` 会自动注入 `阿里巴巴普惠体-Bold`、把图表数据写入 `option.dataset` 并补齐 `series`、在内存维护全量 `layers` 并自动完成语义编组。
+6. **精细微调与图层管理**：
+   - 修改已有组件数据/样式/坐标：`PUT /tComponentIns/batchUpdate`（CLI `update`）；图表数据必须写进 `option.dataset`（dimensions/source）。
+   - 单独编组/解组：`group --page-id <pid> --name <语义名> --ids ...` / `ungroup --page-id <pid> --group-id <gid>`（按同一语义块组合，避免按类型编组或嵌套过深）。
+   - 删除组件：`delete --page-id <pid> --ids ...`（已支持递归清理分组 `children` 内的图层并移除空分组）。
+7. **弹窗与交互（可选）**：弹窗使用"状态面板组件 + 动态页"模型：先 `dynamic-create` 创建弹窗页，再在状态面板 `option.statusList` 中登记；点击交互用 `event-add`（`Show` 显示面板、`StatusChange` 切换弹窗）。结构与顺序见 references/api_reference.md 第 12-14 节。
+8. **交付（不截图）**：操作完成后**不要**打开浏览器截图验证。用文字汇报改动摘要——目标项目/页面、备份路径（如有）、新增或修改的组件（名称、类型、坐标尺寸）、事件与分组、接口返回码——然后请用户自己在编辑器里确认。
 
 ## 资源
 
-- `references/api_reference.md` — 全部接口端点、请求/响应样例、实例字段结构、踩坑记录。**操作前先读它。**
-- `references/component_catalog.md` — 已探明的组件 key/版本/分类映射（会过期，先用接口复核）。
-- `scripts/yitu_api.py` — 可复用的接口客户端 CLI（resolve / projects / pages / menu / list / get-page / create / update / delete / dynamic-create / dynamic-copy / rename-page / events / event-add）。通过环境变量 `YITU_TOKEN` 或 `--token-file` 提供令牌，用 curl 发请求（本环境网关会拦 Python urllib，必须用 curl）。中文参数在 Windows shell 下建议加 `PYTHONIOENCODING=utf-8`。
+- `references/api_reference.md` — 全部接口端点、请求/响应样例、实例字段结构、踩坑记录。**底层操作前先读它。**
+- `references/spec_reference.md` — 声明式 `apply` 布局规格说明与完整示例（`metric_card` / `panel` / `chart` / `component`）。
+- `references/component_catalog.md` — 已探明的组件 key/版本/分类映射与常用组件实测字段（会过期，先用 `fetch-schema` 或接口复核）。
+- `scripts/yitu_api.py` — 接口客户端与声明式构建 CLI（`resolve` / `projects` / `pages` / `inspect-layers` / `fetch-schema` / `apply` / `backup` / `restore` / `group` / `ungroup` / `sync-layers` / `menu` / `list` / `get-page` / `create` / `update` / `delete` / `dynamic-create` / `dynamic-copy` / `rename-page` / `events` / `event-add`）。通过 `YITU_TOKEN` 或 `--token-file` 提供令牌，用 curl 发请求（本环境网关拦截 Python urllib）。Windows shell 下建议加 `PYTHONIOENCODING=utf-8`。
+- `scripts/extract_schema.js` — Node 沙箱提取器，由 `yitu_api.py fetch-schema` 自动调用，从组件静态 JS 还原真实默认配置。
 
 ## 布局经验（用户实践约定）
 
@@ -78,10 +84,10 @@ python scripts/yitu_api.py --token-file /tmp/yitu_token.txt get-page --page-id <
 - [x] 弹窗/动态页（dynamicPage + statusManage，2026-11-03 HAR 还原）
 - [x] 页面事件基础（pageEvent/add：Show、StatusChange，2026-11-03 HAR 还原）
 - [x] 项目/页面自动解析（project/page 列表 + resolve，2026-11-03）
+- [x] 工程化构建与防呆（`fetch-schema` 自动提取缓存、`apply` 声明式批量构建、`backup`/`restore`、`group`/`ungroup`/`inspect-layers`、递归删分组内图层，2026-12-07）
 - [ ] 数据源绑定（apiConfig/commonDataConfig/共享数据源 relationByPage）
 - [ ] 其余事件类型（JumpPage、UpdateData、Hide 等）与事件更新/删除接口
 - [ ] 弹窗内组件的完整生成示例与关闭按钮配置
 - [ ] 页面设置修改（背景、主题、缩放）接口
 - [ ] 预览/发布接口与版本管理（projectVersion）
-- [ ] 组件 option 各字段的完整 schema 文档化（按组件逐个补）
 - [ ] 从已有页面反向导出布局为可复用模板
