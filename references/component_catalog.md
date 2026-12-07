@@ -12,7 +12,7 @@
 
 **字体约定与实测字段（2026-12-07 从组件包提取验证）**：常用字体 `阿里巴巴普惠体-Bold`。注意不同组件字段名不同：
 
-- `DefaultImage`：图片地址写在 `option.dataset = {"dimensions":["url"],"source":[{"url":"..."}]}`，适配方式 `fit`（`fill`/`contain`/`cover`），透明度 `opacity`（默认 0.7）。
+- `DefaultImage`：图片地址写在 `option.dataset = {"dimensions":["url"],"source":[{"url":"..."}]}`，适配方式 `fit`（`fill`/`contain`/`cover`），透明度 `opacity`（默认 0.7）。`url` 的推荐来源是 `upload-image` 上传后的 `/api/api/download/<fileId>`（接口 `POST /api/api/uploadProject/{projectId}`，multipart 字段 `object`，详见 api_reference.md 第 15 节）；小图标也可用 `data:image/...;base64,...`。
 - `Number`：数值写在 `option.dataset = {"dimensions":["label"],"source":[{"label":10000}]}`；字体字段是 **`numberFamily`**（不是 `fontFamily`）、**`numberSize`**、**`numberWeight`**、`fontColor`、`textAlign`、`precision`、`showSeparator`、`prefixText`、`suffixText`。
 - `TextCommon`：文本写在 `option.dataset = {"dimensions":["label"],"source":[{"label":"我是单行文本"}]}`；字体字段是 `fontFamily`、`fontSize`、`fontWeight`、`fontColor`、`textAlign`、`letterSpace`。
 - `TimeCommon`：字体在 `yearMonthDayOption.fontFamily` / `weekOption.fontFamily` / `dateOption.fontFamily`。

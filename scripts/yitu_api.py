@@ -11,8 +11,9 @@
   python yitu_api.py restore --page-id <pid> --file backup.json --dry-run
   python yitu_api.py group --page-id <pid> --name "指标卡1" --ids id1 id2 id3
   python yitu_api.py ungroup --page-id <pid> --group-id <gid>
+  python yitu_api.py upload-image --project-id <proj> --file bg.png   # 上传背景图/素材，返回 download 地址
   python yitu_api.py apply --page-id <pid> --spec layout.json --dry-run
-  python yitu_api.py apply --page-id <pid> --spec layout.json --auto-backup
+  python yitu_api.py apply --page-id <pid> --project-id <proj> --spec layout.json --auto-backup
 
 基础原子命令（保持向后兼容）:
   projects / pages / menu / list / get-page / create / update / delete /
@@ -132,6 +133,101 @@ def download_static(url, out_path, timeout=30):
                           encoding='utf-8', errors='replace')
     if proc.returncode != 0:
         raise RuntimeError(f'下载失败 ({url}): {proc.stderr.strip() or f"exit {proc.returncode}"}')
+
+
+def upload_project_image(token, file_path, project_id, filename=None, timeout=120):
+    """上传图片到项目素材库（multipart 字段名固定为 object），返回 {id, url, ...}。
+
+    背景图/素材的实现方式（2026-12-07 HAR 实测）：
+      1) POST /api/api/uploadProject/{projectId}  multipart/form-data, field=object
+      2) 服务端返回 data.id
+      3) DefaultImage option.dataset.source[0].url = /api/api/download/{data.id}
+    """
+    if not os.path.isfile(file_path):
+        raise FileNotFoundError(f'图片不存在: {file_path}')
+    filename = filename or os.path.basename(file_path)
+    form = '@{};filename={}'.format(os.path.abspath(file_path).replace('\\', '/'), filename)
+    cmd = ['curl', '-sS', '--max-time', str(timeout), '-X', 'POST',
+           '-H', 'Authorization: ' + token,
+           '-H', 'X-Request-Source: Axios',
+           '-F', 'object=' + form,
+           f'{API}/uploadProject/{project_id}']
+    proc = subprocess.run(cmd, capture_output=True, text=True,
+                          encoding='utf-8', errors='replace')
+    if proc.returncode != 0:
+        raise RuntimeError(f'上传失败: {proc.stderr.strip() or f"exit {proc.returncode}"}')
+    try:
+        resp = check_auth_error(json.loads(proc.stdout))
+    except json.JSONDecodeError:
+        raise RuntimeError(f'上传返回非 JSON: {proc.stdout[:300]}')
+    if not isinstance(resp, dict) or resp.get('code') != 200 or not resp.get('data'):
+        raise RuntimeError(f'上传失败: {json.dumps(resp, ensure_ascii=False)[:400]}')
+    data = resp['data']
+    data['url'] = f"/api/api/download/{data['id']}"
+    return data
+
+
+def _upload_spec_files(spec, token, project_id, base_dir=None):
+    """递归展开 spec 中的 file / bgFile 本地图片字段为已上传的 url / bgUrl。
+
+    用法：
+      component 块：{"key":"DefaultImage","file":"bg.png"}       -> url
+      metric_card  ：{"bgFile":"card.png"}                      -> bgUrl
+      panel        ：{"bgFile":"panel.png"}                      -> bgUrl
+    返回上传记录列表。
+    """
+    uploaded = []
+    cache = {}
+
+    def resolve(path):
+        if not os.path.isabs(path) and base_dir:
+            path = os.path.join(base_dir, path)
+        return path
+
+    def upload_once(path):
+        key = os.path.abspath(path)
+        if key not in cache:
+            cache[key] = upload_project_image(token, path, project_id)
+            uploaded.append({'from': path, 'id': cache[key]['id'], 'url': cache[key]['url']})
+        return cache[key]
+
+    def walk(node):
+        if isinstance(node, list):
+            for x in node:
+                walk(x)
+            return
+        if not isinstance(node, dict):
+            return
+        if node.get('file') and not node.get('url'):
+            node['url'] = upload_once(resolve(node['file']))['url']
+        if node.get('bgFile') and not node.get('bgUrl'):
+            node['bgUrl'] = upload_once(resolve(node['bgFile']))['url']
+        for v in node.values():
+            if isinstance(v, (dict, list)):
+                walk(v)
+
+    walk(spec.get('blocks') or spec.get('items') or [])
+    return uploaded
+
+
+def spec_has_local_files(spec):
+    found = []
+
+    def walk(node):
+        if isinstance(node, list):
+            for x in node:
+                walk(x)
+        elif isinstance(node, dict):
+            if node.get('file') and not node.get('url'):
+                found.append(node['file'])
+            if node.get('bgFile') and not node.get('bgUrl'):
+                found.append(node['bgFile'])
+            for v in node.values():
+                if isinstance(v, (dict, list)):
+                    walk(v)
+
+    walk(spec.get('blocks') or spec.get('items') or [])
+    return found
 
 
 def gen_id(n=14):
@@ -1146,7 +1242,18 @@ def _hydrate_component_payload(comp, schema, page_id):
 
 
 def apply_spec(spec, page_id, token=None, dry_run=False, auto_backup=False,
-               backup_out=None, cache_dir=None, refresh_schema=False):
+               backup_out=None, cache_dir=None, refresh_schema=False,
+               project_id=None, base_dir=None):
+    uploads = []
+    local_files = spec_has_local_files(spec)
+    if local_files:
+        if dry_run:
+            print(f'[dry-run] 检测到 {len(local_files)} 个本地图片，实际执行时会先上传到项目素材库', file=sys.stderr)
+        elif not project_id:
+            sys.exit('spec 中含有 file/bgFile 本地图片，请通过 --project-id 指定项目以完成上传')
+        else:
+            uploads = _upload_spec_files(spec, token, project_id, base_dir=base_dir)
+
     components, groups = _expand_spec_to_plan(spec)
     warnings = []
 
@@ -1193,6 +1300,7 @@ def apply_spec(spec, page_id, token=None, dry_run=False, auto_backup=False,
         'dryRun': dry_run,
         'componentCount': len(built),
         'groupCount': len(sim_groups),
+        'uploads': uploads,
         'warnings': warnings,
         'components': [
             {
@@ -1323,10 +1431,17 @@ def main():
     p = sub.add_parser('apply', help='按声明式 JSON 规格批量创建组件、套用字体/层级规范并自动语义成组')
     p.add_argument('--page-id', required=True)
     p.add_argument('--spec', required=True, help='声明式布局 JSON 文件路径')
+    p.add_argument('--project-id', help='spec 含本地图片（file/bgFile）时必填，用于上传素材')
     p.add_argument('--dry-run', action='store_true', help='校验配置、预览坐标/图层/分组，不写入服务端')
     p.add_argument('--auto-backup', action='store_true', help='写入前自动保存当前页面快照')
     p.add_argument('--backup-out', help='指定自动备份文件路径')
     p.add_argument('--refresh-schema', action='store_true', help='强制刷新组件默认 schema 缓存')
+
+    # 图片/素材上传
+    p = sub.add_parser('upload-image', help='上传图片到项目素材库，返回 /api/api/download/<id> 地址')
+    p.add_argument('--project-id', required=True, help='项目 id（resolve 结果中的 projectId）')
+    p.add_argument('--file', required=True, help='本地图片路径')
+    p.add_argument('--name', help='上传后的文件名（默认取本地文件名）')
 
     # 原子读写命令（向后兼容）
     p = sub.add_parser('create', help='创建单个组件实例; payload JSON 文件')
@@ -1393,6 +1508,7 @@ def main():
             spec, page_id=args.page_id, token=token, dry_run=args.dry_run,
             auto_backup=args.auto_backup, backup_out=args.backup_out,
             cache_dir=args.cache_dir, refresh_schema=args.refresh_schema,
+            project_id=args.project_id, base_dir=os.path.dirname(os.path.abspath(args.spec)),
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return
@@ -1400,7 +1516,11 @@ def main():
     # 其余命令均需要令牌
     token = get_token(args, required=True)
 
-    if args.cmd == 'projects':
+    if args.cmd == 'upload-image':
+        res = upload_project_image(token, args.file, args.project_id, filename=args.name)
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+
+    elif args.cmd == 'projects':
         uid = token_claims(token).get('id') if args.mine else None
         for p in list_projects(token, name=args.name, workspace_id=args.workspace_id, user_id=uid):
             print(p['id'], '|', p.get('projectName'), '| ws', p.get('workspaceId'), '| upd', p.get('updateTime'))

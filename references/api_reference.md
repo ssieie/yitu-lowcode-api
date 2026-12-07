@@ -339,6 +339,62 @@ GET /api/api/module/event/getByModuleId?moduleId=<组件实例id>
 
 HAR 中该接口在配置事件前后调用，用于查询组件支持的事件/模块信息；空结果返回 `data: []`。
 
+### 15. 图片上传（背景图 / 素材）——2026-12-07 HAR 实测
+
+背景图不是用 base64 硬塞 option 的，编辑器的真实做法是**先把图片上传到项目素材库，再用下载地址引用**：
+
+```
+POST /api/api/uploadProject/{projectId}
+Content-Type: multipart/form-data
+form field: object      （字段名固定为 object）
+```
+
+curl 示例：
+
+```bash
+curl -sS -X POST \
+  -H "Authorization: Bearer <JWT>" \
+  -H "X-Request-Source: Axios" \
+  -F "object=@./bg.png;filename=2062464478093561858_index_image.png" \
+  "http://23.210.227.34:23343/api/api/uploadProject/2062464478093561858"
+```
+
+响应 `data` 关键字段：
+
+```json
+{
+  "code": 200,
+  "msg": "上传成功!",
+  "data": {
+    "id": "2129853437687984129",
+    "fileName": "2062464478093561858_index_image.png",
+    "fileNewName": "/1854507430997676034/project/2062464478093561858/5b4c5a08-....png",
+    "fileType": "image/png",
+    "fileSize": 12607,
+    "fileUrl": "2129853437687984129",
+    "createDate": "2026-12-07 16:20:04",
+    "status": 1
+  }
+}
+```
+
+拿到 `data.id` 后，把它写进组件的 `option.dataset`（以 `DefaultImage` 为例）：
+
+```json
+{
+  "id": "<组件实例id>",
+  "pageId": "<pageId>",
+  "option": "{\"dataset\":{\"dimensions\":[\"url\"],\"source\":[{\"url\":\"/api/api/download/2129853437687984129\"}]},\"fit\":\"contain\",\"borderRadius\":0,\"opacity\":1}"
+}
+```
+
+`PUT /tComponentIns/batchUpdate` 提交即可。素材的公开访问地址是 `/api/api/download/{data.id}`，可直接用于 `DefaultImage` / `Images` / `CarouselImages` 等组件的 url。
+
+**CLI**：`python scripts/yitu_api.py --token-file <t> upload-image --project-id <proj> --file bg.png`
+输出包含 `id` 与 `url`；`apply` 的 spec 里也可以直接写 `"file"`（图片组件）或 `"bgFile"`（metric_card/panel 背景），加 `--project-id` 后会自动上传并回填 url。
+
+> 小块图标/纹理仍可用 base64 data URI（`option.dataset.source[0].url = "data:image/png;base64,..."`，组件默认配置本身就是 data URI），但整屏背景、地图底图建议走 `uploadProject`，避免页面 JSON 过大。
+
 ## 踩坑记录（重要）
 
 1. **图表数据必须放 `option.dataset`**。组件运行时从 dataset（`{dimensions: [...], source: [...]}`）重建 series；只写 `xAxis.data` / `series.data` 会被忽略，画布上仍显示默认示例数据。
@@ -353,6 +409,7 @@ HAR 中该接口在配置事件前后调用，用于查询组件支持的事件/
 10. **同名项目大量存在**（"测试""test1"等）：仅按 `projectName` 搜索会命中他人项目且它们的 `pageList` 可能为空。定位时必须叠加 `updateUserId=<令牌里的 id>` 优先，并跳过没有 `PGOD` 页面的候选。
 11. **动态页/弹窗不出现在 `project.pageList` 中**：弹窗页要靠状态面板 `option.statusList` 获取，`pageList` 只能用来找普通页面。
 12. **中文参数编码**：curl 的 query 需 URL-encode；Windows shell 下运行脚本建议 `PYTHONIOENCODING=utf-8`。
+13. **背景图/图片走素材上传，不要写本地路径**：`POST /api/api/uploadProject/{projectId}` 的 multipart 字段名必须是 `object`；上传成功后用返回的 `data.id` 拼 `/api/api/download/{id}` 写进 `option.dataset`。直接写本地文件路径（如 `D:\...\bg.png`）不会渲染。
 
 ## 前端存储参考（调试时可对照）
 

@@ -10,7 +10,12 @@ PYTHONIOENCODING=utf-8 python scripts/yitu_api.py apply --page-id <pageId> --spe
 
 # 2) 实际下发（推荐开启 --auto-backup 先自动备份当前页面）
 PYTHONIOENCODING=utf-8 python scripts/yitu_api.py --token-file /tmp/yitu_token.txt apply --page-id <pageId> --spec layout.json --auto-backup
+
+# 3) spec 含本地图片（file / bgFile）时，加 --project-id，apply 会先上传到项目素材库
+PYTHONIOENCODING=utf-8 python scripts/yitu_api.py --token-file /tmp/yitu_token.txt apply --page-id <pageId> --project-id <projectId> --spec layout.json --auto-backup
 ```
+
+> 本地图片字段：`component` / `chart` 块用 `"file": "./bg.png"` 映射到 `url`；`metric_card` / `panel` 用 `"bgFile": "./card.png"` 映射到 `bgUrl`。相对路径以 spec 文件所在目录为基准；上传后统一变成 `/api/api/download/<id>`。dry-run 不会真正上传，只提示。
 
 ## 顶层字段
 
@@ -33,6 +38,7 @@ PYTHONIOENCODING=utf-8 python scripts/yitu_api.py --token-file /tmp/yitu_token.t
 | `group` | `"指标块-<title>"` | 分组名；设 `false` 可不编组 |
 | `bgKey` | `"DefaultImage"` | 背景组件 key；设 `null` 或 `noBg: true` 不生成背景 |
 | `bgUrl` / `bgFit` / `bgOpacity` | `fit="fill"` | `DefaultImage` 图片地址与适配方式 |
+| `bgFile` | — | 本地背景图路径，自动上传后写入 `bgUrl`（需 `--project-id`） |
 | `titleSize` / `titleColor` | `18` / `"#CFE8FF"` | 标题字号与颜色 |
 | `valueSize` / `valueColor` | `34` / `"#00F0FF"` | 数值字号与颜色 |
 | `precision` / `showSeparator` / `prefix` / `suffix` | — | `Number` 精度、千分位、前后缀 |
@@ -55,7 +61,7 @@ PYTHONIOENCODING=utf-8 python scripts/yitu_api.py --token-file /tmp/yitu_token.t
 
 ### 4. `component`（任意组件）
 
-支持平台任意 `manageKey`，提供常用简写（`text`、`value`、`url`、`fit`、`opacity`、`fontSize`、`fontColor`、`fontFamily`、`fontWeight`、`textAlign`、`chartTitle`、`data`）及深度合并补丁（`optionPatch`、`stylesPatch`、`newAttrPatch`）。
+支持平台任意 `manageKey`，提供常用简写（`text`、`value`、`url`、`file`、`fit`、`opacity`、`fontSize`、`fontColor`、`fontFamily`、`fontWeight`、`textAlign`、`chartTitle`、`data`）及深度合并补丁（`optionPatch`、`stylesPatch`、`newAttrPatch`）。
 
 ## 完整示例
 
@@ -68,7 +74,7 @@ PYTHONIOENCODING=utf-8 python scripts/yitu_api.py --token-file /tmp/yitu_token.t
       "key": "DefaultImage",
       "name": "整页底图",
       "x": 0, "y": 0, "w": 1920, "h": 1080,
-      "url": "/api/api/download/<bg-file-id>"
+      "file": "./assets/page-bg.png"
     },
     {
       "type": "component",
