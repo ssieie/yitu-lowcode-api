@@ -13,8 +13,8 @@
 **字体约定与实测字段（2026-12-07 从组件包提取验证）**：常用字体 `阿里巴巴普惠体-Bold`。注意不同组件字段名不同：
 
 - `DefaultImage`：图片地址写在 `option.dataset = {"dimensions":["url"],"source":[{"url":"..."}]}`，适配方式 `fit`（`fill`/`contain`/`cover`），透明度 `opacity`（默认 0.7）。`url` 的推荐来源是 `upload-image` 上传后的 `/api/api/download/<fileId>`（接口 `POST /api/api/uploadProject/{projectId}`，multipart 字段 `object`，详见 api_reference.md 第 15 节）；小图标也可用 `data:image/...;base64,...`。
-- `Number`：数值写在 `option.dataset = {"dimensions":["label"],"source":[{"label":10000}]}`；字体字段是 **`numberFamily`**（不是 `fontFamily`）、**`numberSize`**、**`numberWeight`**、`fontColor`、`textAlign`、`precision`、`showSeparator`、`prefixText`、`suffixText`。
-- `TextCommon`：文本写在 `option.dataset = {"dimensions":["label"],"source":[{"label":"我是单行文本"}]}`；字体字段是 `fontFamily`、`fontSize`、`fontWeight`、`fontColor`、`textAlign`、`letterSpace`。
+- `Number`：数值写在 `option.dataset = {"dimensions":["label"],"source":[{"label":10000}]}`；字体字段是 **`numberFamily`**（不是 `fontFamily`）、**`numberSize`**、**`numberWeight`**、`fontColor`、`textAlign`、`precision`、`showSeparator`、`prefixText`、`suffixText`。**坐标经验**：还原设计稿时，`attr.y` 建议取 **`设计稿 y - 6`**，`attr.h` 建议取 **`设计稿 h + 10`**（防止垂直居中偏移与底部裁剪）。
+- `TextCommon`：文本写在 `option.dataset = {"dimensions":["label"],"source":[{"label":"我是单行文本"}]}`；字体字段是 `fontFamily`、`fontSize`、`fontWeight`、`fontColor`、`textAlign`、`letterSpace`。**坐标经验**：与 `Number` 相同，还原设计稿时 `attr.y` 建议取 **`设计稿 y - 6`**，`attr.h` 建议取 **`设计稿 h + 10`**。
 - `TimeCommon`：字体在 `yearMonthDayOption.fontFamily` / `weekOption.fontFamily` / `dateOption.fontFamily`。
 
 > 可用 `python scripts/yitu_api.py fetch-schema --key <manageKey> --summary` 实时提取任意组件的真实默认字段，无需手查。
@@ -66,8 +66,8 @@
 | MarqueeCard | 2.9.0 | 跑马灯卡片 | |
 | SwiperCard | 2.9.6 | 轮播卡片 | |
 | CardList | 2.9.0 | 卡片列表 | |
-| SwiperTable | 3.0.2 | 滚动表格 | |
-| StaticTable | 3.0.0 | 分页表格 | |
+| SwiperTable | 3.0.2 | 滚动表格 | 实测推荐：`option.dataset` + `option.newOptions`（含 `dataMap`/`tableHeaderConfig`/`tableBodyConfig`/`indexColumnConfig`），需配合 `/dataMap/save` |
+| StaticTable | 3.0.0 | 分页表格 | `dataMap`/`tableHeaderConfig` 等在 `option` 顶层（非 `newOptions`） |
 | ImageTextSwiper | 0.2.54 | 图文轮播 | |
 | ImageTextList | 2.3.2 | 图文列表 | |
 | LinkUpDetails | 2.8.0 | 贯通看板状态灯 | |
@@ -89,6 +89,7 @@
 
 ## 待补充
 
-- [ ] 条形图 / 雷达图 / 水球图 / 散点图 / 气泡图 / 塔状图 / 词云图 / 漏斗图 / 表格的 key 与默认 dataset 结构
+- [ ] 条形图 / 雷达图 / 水球图 / 散点图 / 气泡图 / 塔状图 / 词云图 / 漏斗图的 key 与默认 dataset 结构
+- [x] 表格（`SwiperTable@3.0.2` / `StaticTable@3.0.0`）的 option 与 `dataMap/save` 结构（2026-12-10 HAR 实测）
 - [ ] 占比指标、仪表盘的 key 与 option 结构
 - [ ] 控件类其余组件（下拉、按钮、日期等）

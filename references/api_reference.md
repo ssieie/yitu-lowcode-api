@@ -395,6 +395,34 @@ curl -sS -X POST \
 
 > 小块图标/纹理仍可用 base64 data URI（`option.dataset.source[0].url = "data:image/png;base64,..."`，组件默认配置本身就是 data URI），但整屏背景、地图底图建议走 `uploadProject`，避免页面 JSON 过大。
 
+### 16. 表格组件配置与数据映射（`SwiperTable` / `dataMap/save`）——2026-12-10 HAR 实测
+
+来自 `har/table.har`（`SwiperTable@3.0.2` 滚动表格）：
+
+1. **创建与尺寸**：`POST /api/api/tComponentIns` 创建时 `attr.h` 初始为 `0`，随后由 `PUT /api/api/tComponentIns/batchUpdate` 写入实际 `w`/`h`。
+2. **`option` 结构差异（关键）**：
+   - `SwiperTable@3.0.2`：列定义与样式都在 **`option.newOptions`** 下：
+     - `option.dataset = {"dimensions": ["createTime", "eventOrigin", ...], "source": [{...}]}`
+     - `option.newOptions.dataMap`：列数组（`field`、`name`、`width`、`textAlign`、`overflow`、`fontFamily`、`fontSize`、`color` 等）
+     - `option.newOptions.tableHeaderConfig`（`show`、`height`、`lineHeight`、`bgColor`、`fontFamily`、`fontSize`、`color`）
+     - `option.newOptions.tableBodyConfig`（`height`、`useStripe`、`oddBgColor`、`evenBgColor`、`fontFamily`、`fontSize`、`color`）
+     - `option.newOptions.indexColumnConfig`（`show`、`width`、`columnName`、`textAlign`、`fontFamily`、`fontSize`、`color`）
+   - `StaticTable@3.0.0`：`dataMap`、`tableHeaderConfig`、`tableBodyConfig`、`indexColumnConfig` 在 **`option` 顶层**，不在 `newOptions` 下。
+3. **数据字段映射保存接口**：编辑器在配置表格数据映射时会调用：
+   - 查询：`GET /api/api/dataMap/fetchByComponentId?id={componentId}&pageId={pageId}`
+   - 保存：`POST /api/api/dataMap/save`
+
+```json
+{
+  "pageId": "2128782231090065409",
+  "componentId": "3w8vde1ghhe000",
+  "mapData": "[{\"name\":\"通用标识\",\"typeName\":\"createTime\",\"displayName\":\"createTime\",\"displayStatus\":1},{\"name\":\"数据1\",\"typeName\":\"eventOrigin\",\"displayName\":\"eventOrigin\",\"displayStatus\":1}]",
+  "originData": "[{\"name\":\"通用标识\",\"typeName\":\"createTime\",\"displayName\":\"createTime\",\"displayStatus\":1},{\"name\":\"数据1\",\"typeName\":\"eventOrigin\",\"displayName\":\"eventOrigin\",\"displayStatus\":1}]"
+}
+```
+
+> `mapData` 与 `originData` 均为 **JSON 字符串**，首列 `name` 为 `"通用标识"`，其余列依次为 `"数据1"`、`"数据2"`...，`typeName` / `displayName` 对应 `dataset.dimensions` 字段名，`displayStatus: 1` 表示启用。
+
 ## 踩坑记录（重要）
 
 1. **图表数据必须放 `option.dataset`**。组件运行时从 dataset（`{dimensions: [...], source: [...]}`）重建 series；只写 `xAxis.data` / `series.data` 会被忽略，画布上仍显示默认示例数据。
@@ -410,6 +438,8 @@ curl -sS -X POST \
 11. **动态页/弹窗不出现在 `project.pageList` 中**：弹窗页要靠状态面板 `option.statusList` 获取，`pageList` 只能用来找普通页面。
 12. **中文参数编码**：curl 的 query 需 URL-encode；Windows shell 下运行脚本建议 `PYTHONIOENCODING=utf-8`。
 13. **背景图/图片走素材上传，不要写本地路径**：`POST /api/api/uploadProject/{projectId}` 的 multipart 字段名必须是 `object`；上传成功后用返回的 `data.id` 拼 `/api/api/download/{id}` 写进 `option.dataset`。直接写本地文件路径（如 `D:\...\bg.png`）不会渲染。
+14. **表格组件配置位置与字段映射**：`SwiperTable@3.0.2` 的 `dataMap` / `tableHeaderConfig` / `tableBodyConfig` / `indexColumnConfig` 在 `option.newOptions` 下（而 `StaticTable@3.0.0` 在 `option` 顶层），且编辑器会调用 `POST /api/api/dataMap/save` 保存 `mapData` / `originData` 字段映射。
+15. **`TextCommon` 与 `Number` 纵坐标与高度修正（y-6, h+10）**：yitu 上的单行文本与数字计数器渲染时存在垂直偏移与内边距；按设计稿坐标还原时，`attr.y` 应设为 **`设计稿 y - 6`**，`attr.h` 应设为 **`设计稿 h + 10`**。
 
 ## 前端存储参考（调试时可对照）
 
